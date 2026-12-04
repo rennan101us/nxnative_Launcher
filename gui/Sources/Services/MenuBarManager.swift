@@ -17,6 +17,7 @@ public final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
 
     internal var statusItem: NSStatusItem?
     internal weak var mainWindow: NSWindow?
+    var openWindow: OpenWindowAction?
     internal weak var viewModel: AppViewModel?
     private var cancellables = Set<AnyCancellable>()
     private var observersConfigured = false
@@ -141,6 +142,9 @@ public final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
         guard !observersConfigured else { return }
         observersConfigured = true
 
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)),
+                                               name: NSWindow.willCloseNotification, object: nil)
+
         NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
@@ -228,6 +232,12 @@ public final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
         }
     }
 
+    @objc private func windowWillClose(_ notification: Notification) {
+        if let window = notification.object as? NSWindow, window === mainWindow {
+            mainWindow = nil
+        }
+    }
+
     @objc private func handleMiniaturizeButtonClick() {
         minimizeToMenuBar()
     }
@@ -249,7 +259,8 @@ public final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
         MemoryOptimizer.shared.optimizeForBackground(viewModel: viewModel)
     }
 
-    public func restoreMainWindow() {
+    @discardableResult
+    public func restoreMainWindow() -> Bool {
         isMinimizedToMenuBar = false
         Self.stateLock.lock()
         Self._isMinimizedRaw = false
@@ -258,9 +269,19 @@ public final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
         NSApplication.shared.setActivationPolicy(.regular)
         viewModel?.updateDockIcon()
 
-        let win = mainWindow ?? NSApplication.shared.windows.first(where: { $0.canBecomeMain })
-        win?.makeKeyAndOrderFront(nil)
+        let window = mainWindow ?? NSApp.orderedWindows.first {
+            $0.canBecomeMain && !($0 is NSPanel) && ($0.isVisible || $0.isMiniaturized)
+        }
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        } else if let openWindow {
+            openWindow(id: NXNativeGUIApp.launcherWindowID)
+        } else {
+            return false
+        }
         NSApplication.shared.activate(ignoringOtherApps: true)
+        return true
     }
 
     public func toggleMainWindow() {

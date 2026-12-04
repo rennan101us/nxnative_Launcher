@@ -3,6 +3,7 @@ import SwiftUI
 public struct MainView: View {
     @ObservedObject public var viewModel: AppViewModel
     @ObservedObject private var menuBarManager = MenuBarManager.shared
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var windowWidth: CGFloat = 1180
     @State private var windowHeight: CGFloat = 760
@@ -219,6 +220,7 @@ public struct MainView: View {
             }
         }
         .onAppear {
+            menuBarManager.openWindow = openWindow
             DispatchQueue.main.async {
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
