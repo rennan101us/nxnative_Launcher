@@ -54,9 +54,11 @@ public struct BuildExecutionSection: View {
                             .foregroundColor(NXTheme.textSecondary)
                     }
                     
-                    Text("\(Int(viewModel.progressFraction * 100))%")
-                        .font(.system(size: 18, weight: .bold, design: .monospaced))
-                        .foregroundColor(NXTheme.primary)
+                    if let progress = viewModel.progressFraction {
+                        Text("\(Int(progress * 100))%")
+                            .font(.system(size: 18, weight: .bold, design: .monospaced))
+                            .foregroundColor(NXTheme.primary)
+                    }
                 }
                 
                 ProgressView(value: viewModel.progressFraction)

@@ -342,6 +342,7 @@ public struct ConsoleGameDetailView: View {
         HeroPortNowButton(
             isBuilding: isUnportedBuilding,
             progressFraction: viewModel.progressFraction,
+            buildStep: viewModel.buildStepLabel,
             isFocused: isPortFocused,
             action: {
                 SoundEffectService.shared.play(.click)

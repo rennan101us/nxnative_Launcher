@@ -86,8 +86,8 @@ public final class IpaRepairDeployCoordinator: ObservableObject {
             SoundEffectService.shared.play(.error)
             return
         }
-        guard !viewModel.isDiskSpaceLow else {
-            lastErrorMessage = L10n.t("ipa_health.err_disk_low")
+        if let storage = viewModel.buildStorageProblem {
+            lastErrorMessage = storage.description
             SoundEffectService.shared.play(.error)
             return
         }

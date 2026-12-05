@@ -287,6 +287,12 @@ public struct BuildOptionsSection: View {
                 
                 Spacer()
                 
+                if let storage = viewModel.buildStorageProblem {
+                    Text(storage.description)
+                        .font(.system(size: 11))
+                        .foregroundColor(NXTheme.textSecondary)
+                }
+
                 Button(action: {
                     SoundEffectService.shared.play(.click)
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
