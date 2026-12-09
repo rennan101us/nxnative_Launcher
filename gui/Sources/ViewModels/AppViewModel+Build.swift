@@ -178,7 +178,8 @@ extension AppViewModel {
             surveyOnly: surveyOnly,
             romfsSeparate: effectiveRomfsSeparate,
             allowOtherMetal: effectiveAllowOtherMetal,
-            isOcarinaOfTime: isOcarinaOfTime
+            isOcarinaOfTime: isOcarinaOfTime,
+            fallbackIcon: GameCoverService.shared.coverFile(gameName: resolvedAppName, titleId: normalizedTitleId)
         )
     }
     
