@@ -62,6 +62,8 @@ No `pad_layout` key (the iPhone pad starts in the 3D layout).
 
 General host changes first needed here; each applies to every game:
 
+- **Staged NSP links fail on macOS SMB:** [NSP links in SMB staging stop resolving](../../../docs/reference/packing.md#nsp-links-in-smb-staging-stop-resolving).
+- **Mac signing over SMB appears stuck at 0%:** [The launcher shows stage 9 of 8 during Mac app signing](../../../docs/reference/packing.md#the-launcher-shows-stage-9-of-8-during-mac-app-signing).
 - **Resolved: the LCD backlight calls without an applet proxy:** [oe calls answered without an applet proxy](../../../docs/reference/services.md#oe-calls-answered-without-an-applet-proxy).
 - **Joy-Cons as dual or single npads:** [Joy-Cons as dual or single npads](../../../docs/reference/services.md#joy-cons-as-dual-or-single-npads): a Joy-Con 2 pair split by holding SL + SR played a 1v1 with a Joy-Con each, rail buttons as shoulders, rumble on each.
 - **Resolved: the How to Play page white, with no way past it, in an app whose pages came from an older build**: [Extractions kept from an older nx_extract or another copy of the game](../../../docs/reference/packing.md#extractions-kept-from-an-older-nx_extract-or-another-copy-of-the-game). 13.0.5 on the Mac, one session to the stage selection after the pages were read again.

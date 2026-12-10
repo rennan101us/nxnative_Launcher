@@ -155,6 +155,20 @@
 - **Fix:** `dm/tools/vol_space.py` `free_bytes` returns macOS's `kCFURLVolumeAvailableCapacityForImportantUsageKey` for the path's volume (the capacity for writes a user asked for, queried through CoreFoundation), never less than `statvfs`'s figure, and `statvfs` alone where macOS gives none. It asks the nearest existing folder of a path not made yet. The NSP script's `free_gb`, `pack_app.py`'s copy check and `pso_offline.py`'s checks before `metal-tt` and before the merge use it. Two reads keep `statvfs`: `tree_tar.pack_quiet`, housekeeping nobody asked for, which should make macOS purge nothing, and `pso_offline.py`'s diagnosis of a failed `metal-tt`, which reports what was really left. Tests: `dm/tools/tests/test_vol_space.py`.
 - **Found on:** a user's APFS volume with a local Time Machine snapshot holding over 50 GB of deleted files ([PR #2257](https://github.com/seedds/nxnative/pull/2257)): `statvfs` showed 18.84 GiB free and the capacity for important usage 68.02 GiB. With the capacity, an [Ocarina of Time](../../dm/games/0400486024DEC000/README.md) v131072 `--platform mac-app` build wrote 57 GB of work and a 35.2 GB app there, with 24 GiB still unallocated at the end. Applies to every game built on a Mac.
 
+### NSP links in SMB staging stop resolving
+
+- **Symptom:** the launcher reports `OSError: [Errno 22] Invalid argument` on an NSP inside its staging folder. The original NSP still opens.
+- **Cause:** on the tested macOS SMB client, a freshly created symlink to the original package opened successfully. After the client's cache expired, `readlink`, `stat` and `open` failed with `EINVAL` on that same link.
+- **Fix:** for macOS ports, give the engine the selected source links in a local temporary directory. Pass the persistent staging cache as `--work-dir` and keep `TMPDIR` on staging.
+- **Found on:** [Super Smash Bros. Ultimate](../../dm/games/01006A800016E000/README.md#found-on-this-game), base and update on one Synology share with staging on another.
+
+### The launcher shows stage 9 of 8 during Mac app signing
+
+- **Symptom:** the game card shows `Stage 09/08` and `0%` while a Mac port appears idle. On SMB, `codesign` can spend an hour or more reading the packed RomFS in the final stage.
+- **Cause:** the progress stream numbers stages from 1, and its signing step has no measurable fraction. The game cards added 1 to the stage index and the launcher turned an absent fraction into zero.
+- **Fix:** show the stage index from the engine and preserve an absent fraction as indeterminate progress. The hero shows the name of the active step during indeterminate work.
+- **Found on:** [Super Smash Bros. Ultimate](../../dm/games/01006A800016E000/README.md#found-on-this-game), with `codesign` reading a 17.6 GB RomFS on an SMB output volume. The process's descriptor offset advanced while the card displayed zero.
+
 ## IPA archives
 
 ### AltServer cannot install a file of 2 GiB or more
