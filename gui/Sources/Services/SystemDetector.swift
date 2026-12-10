@@ -155,26 +155,22 @@ public final class SystemDetector {
     public static let savedStagingPathKey = "NXNative_SavedStagingPath"
     public static let savedAppSupportPathKey = "NXNative_SavedAppSupportPath"
 
-    public func isParentVolumeMounted(for url: URL) -> Bool {
-        let components = url.standardizedFileURL.pathComponents
-        if components.count >= 3, components[1] == "Volumes" {
-            let mountPoint = "/Volumes/\(components[2])"
-            return FileManager.default.fileExists(atPath: mountPoint)
-        }
-        return true
+    func configuredDirectory(atPath rawPath: String?) -> URL? {
+        guard let trimmed = rawPath?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return URL(fileURLWithPath: trimmed, isDirectory: true).standardizedFileURL
     }
 
     /// Returns a standardized directory URL if it exists or can be created on a mounted volume.
     public func resolveDirectoryIfAvailable(atPath rawPath: String?) -> URL? {
-        guard let trimmed = rawPath?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: trimmed, isDirectory: true).standardizedFileURL
+        guard let url = configuredDirectory(atPath: rawPath),
+              BuildStorage.isParentVolumeMounted(for: url) else { return nil }
         let fm = FileManager.default
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
             return url
         }
         // Keep honoring the user's configured folder if its volume is mounted even if the folder was cleaned up
-        if !fm.fileExists(atPath: url.path) && isParentVolumeMounted(for: url) {
+        if !fm.fileExists(atPath: url.path) {
             try? fm.createDirectory(at: url, withIntermediateDirectories: true)
             if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
                 return url
@@ -201,7 +197,7 @@ public final class SystemDetector {
     }
 
     public func getCustomStagingDirectory() -> URL? {
-        resolveCustomDirectory(forKey: Self.savedStagingPathKey)
+        configuredDirectory(atPath: UserDefaults.standard.string(forKey: Self.savedStagingPathKey))
     }
 
     public func saveCustomStagingDirectory(_ url: URL?) {
@@ -244,7 +240,7 @@ public final class SystemDetector {
             guard let raw = UserDefaults.standard.string(forKey: entry.key)?
                 .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { continue }
             let url = URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
-            guard isParentVolumeMounted(for: url) else { continue }
+            guard BuildStorage.isParentVolumeMounted(for: url) else { continue }
             let parent = url.deletingLastPathComponent().standardizedFileURL
             let p = parent.path
             guard p != "/", p != "/Volumes", p != home,
@@ -421,12 +417,13 @@ public final class SystemDetector {
     /// Default Staging directory for port builds (never placed in /Applications)
     public var stagingDirectory: URL {
         if let custom = getCustomStagingDirectory() {
-            try? FileManager.default.createDirectory(at: custom, withIntermediateDirectories: true)
             return custom
         }
-        let dir = resolveRootDirectory().appendingPathComponent("Staging", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        return (configuredWorkspaceDirectory ?? resolveRootDirectory()).appendingPathComponent("Staging", isDirectory: true)
+    }
+
+    var configuredWorkspaceDirectory: URL? {
+        configuredDirectory(atPath: UserDefaults.standard.string(forKey: Self.savedWorkspacePathKey))
     }
 
     /// Root storage folder located inside the safe workspace directory
@@ -447,7 +444,9 @@ public final class SystemDetector {
     /// Temporary working directory (TMPDIR) for port/compilation located inside the active Staging directory
     public var tempDirectory: URL {
         let dir = stagingDirectory.appendingPathComponent(".tmp", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if BuildStorage.isParentVolumeMounted(for: dir) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
         return dir
     }
 
@@ -467,7 +466,6 @@ public final class SystemDetector {
         let standardCaches = home.appendingPathComponent("Library/Caches/nxnative")
         let standardLogs = home.appendingPathComponent("Library/Logs/nxnative")
         _ = tempDirectory
-        _ = stagingDirectory
 
         // 1. If standardAppSupport is a symlink, unwrap it into a real folder and migrate existing saves
         if let dest = try? fm.destinationOfSymbolicLink(atPath: standardAppSupport.path) {

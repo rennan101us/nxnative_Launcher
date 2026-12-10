@@ -3,6 +3,15 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension AppViewModel {
+    var buildStageLabel: String {
+        guard stageIndex > 0 else { return currentStageName }
+        return tr("library.stage_indicator", stageIndex, max(stageIndex, totalStages))
+    }
+
+    var buildStepLabel: String {
+        currentStepName.isEmpty ? currentStageName : currentStepName
+    }
+
     // MARK: - Build Actions
     public var effectiveGameFolder: URL? {
         if let folder = selectedGameFolder { return folder }
@@ -16,7 +25,7 @@ extension AppViewModel {
         selectedGame != nil &&
         (isProdKeysValid || selectedGame?.isSwitch2 == true || selectedGame?.isNup == true || selectedGame?.isDumpFolder == true) &&
         isNxnativeValid &&
-        !isDiskSpaceLow
+        buildStorageProblem == nil
     }
     
     public func goToWizardStep(_ step: Int) {
@@ -31,17 +40,30 @@ extension AppViewModel {
         buildSuccessPath = nil
     }
     
-    /// Prepares a dedicated workspace inside the configured Staging directory with symlinks to the game's files
-    /// (and returns the explicit `--work-dir` path so intermediate `<TitleID>_build` files stay out of the original ROM folder).
+    /// Prepares the selected source set and its persistent build directory.
     public static func prepareStagingWorkspace(
         for sel: SelectableGame,
+        platform: TargetPlatform,
         stagingBaseDirectory: URL = SystemDetector.shared.stagingDirectory
-    ) throws -> (gameDirectory: URL, workDirectory: URL?) {
+    ) throws -> (gameDirectory: URL, workDirectory: URL?, temporaryInputRoot: URL?) {
         let stagingDir = stagingBaseDirectory.appendingPathComponent(sel.sanitizedStagingFolderName, isDirectory: true)
-
         let fm = FileManager.default
-        if !fm.fileExists(atPath: stagingDir.path) {
-            try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+
+        // macOS SMB links can become unreadable after the client's cache expires.
+        // Keep only the source links in local temporary storage.
+        let temporaryInputRoot = platform == .macApp
+            ? fm.temporaryDirectory.appendingPathComponent("nxnative-inputs-\(UUID().uuidString)", isDirectory: true)
+            : nil
+        let inputDir = temporaryInputRoot?.appendingPathComponent(sel.sanitizedStagingFolderName, isDirectory: true) ?? stagingDir
+        var prepared = false
+        defer {
+            if !prepared, let temporaryInputRoot {
+                try? fm.removeItem(at: temporaryInputRoot)
+            }
+        }
+        if temporaryInputRoot != nil {
+            try fm.createDirectory(at: inputDir, withIntermediateDirectories: true)
         } else {
             // Clean up stale top-level symlinks only; preserve intermediate *_build, *_survey, and .tmp caches.
             if let existingItems = try? fm.contentsOfDirectory(at: stagingDir, includingPropertiesForKeys: nil) {
@@ -66,7 +88,7 @@ extension AppViewModel {
                     if name.hasPrefix(".") || name.hasSuffix("_build") || name.hasSuffix("_survey") || ext == "app" || ext == "ipa" {
                         continue
                     }
-                    let linkURL = stagingDir.appendingPathComponent(name)
+                    let linkURL = inputDir.appendingPathComponent(name)
                     try? fm.removeItem(at: linkURL)
                     try fm.createSymbolicLink(at: linkURL, withDestinationURL: child)
                     populatedEntries += 1
@@ -76,18 +98,18 @@ extension AppViewModel {
 
         if populatedEntries == 0 {
             for item in sel.files {
-                let linkURL = stagingDir.appendingPathComponent(item.url.lastPathComponent)
+                let linkURL = inputDir.appendingPathComponent(item.url.lastPathComponent)
                 try? fm.removeItem(at: linkURL)
                 try fm.createSymbolicLink(at: linkURL, withDestinationURL: item.url)
                 populatedEntries += 1
             }
         }
 
-        let normalizedTid = sel.titleId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let workDir = (normalizedTid?.isEmpty == false)
-            ? stagingDir.appendingPathComponent("\(normalizedTid!)_build", isDirectory: true)
-            : nil
-        return (stagingDir, workDir)
+        let titleId = sel.titleId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let workName = titleId.flatMap { $0.isEmpty ? nil : $0 } ?? (temporaryInputRoot == nil ? nil : "game")
+        let workDir = workName.map { stagingDir.appendingPathComponent("\($0)_build", isDirectory: true) }
+        prepared = true
+        return (inputDir, workDir, temporaryInputRoot)
     }
 
     public func startBuild() {
@@ -101,7 +123,7 @@ extension AppViewModel {
         buildingGameId = sel.id
         buildError = nil
         buildSuccessPath = nil
-        progressFraction = 0.0
+        progressFraction = nil
         currentStageName = "Preparing Build..."
         currentStepName = ""
         stageIndex = 0
@@ -122,19 +144,17 @@ extension AppViewModel {
             logs.append(LogEntry(level: .info, message: "\(label) identified: '\(firstFile.path)'."))
         }
 
-        var targetGameDirectory = gameDir
-        var stagingWorkDir: URL? = nil
+        let targetOutDir = buildOutputDirectory
+        let staged: (gameDirectory: URL, workDirectory: URL?, temporaryInputRoot: URL?)
         do {
-            let staged = try Self.prepareStagingWorkspace(for: sel)
-            targetGameDirectory = staged.gameDirectory
-            stagingWorkDir = staged.workDirectory
-            logs.append(LogEntry(level: .info, message: "Prepared staging build workspace for '\(sel.name)' at '\(targetGameDirectory.path)' (\(sel.files.count) source item(s))."))
+            try FileManager.default.createDirectory(at: targetOutDir, withIntermediateDirectories: true)
+            staged = try Self.prepareStagingWorkspace(for: sel, platform: platform)
         } catch {
-            logs.append(LogEntry(level: .warning, message: "Could not prepare staging workspace (\(error.localizedDescription)). Using original directory."))
+            buildRunner(runner, didFinishWithError: error.localizedDescription)
+            return
         }
-        
-        let targetOutDir = repairOverrideOutputFolder ?? appOutputDirectory
-        try? FileManager.default.createDirectory(at: targetOutDir, withIntermediateDirectories: true)
+        let workspace = staged.workDirectory ?? staged.gameDirectory
+        logs.append(LogEntry(level: .info, message: "Prepared staging build workspace for '\(sel.name)' at '\(workspace.path)' (\(sel.files.count) source item(s))."))
         
         let isAboveThreshold = (platform == .ios && shouldSuggestRomfsSplit)
         let effectiveRomfsSeparate: Bool
@@ -165,11 +185,12 @@ extension AppViewModel {
 
         runner.startBuild(
             nxnativePath: nxnativePath,
-            gameDirectory: targetGameDirectory,
+            gameDirectory: staged.gameDirectory,
             prodKeysPath: prodKeysPath,
             platform: platform,
             customOutputFolder: targetOutDir,
-            stagingWorkDirectory: stagingWorkDir,
+            stagingWorkDirectory: staged.workDirectory,
+            temporaryInputRoot: staged.temporaryInputRoot,
             appName: resolvedAppName,
             bundleId: bundleId.isEmpty ? nil : bundleId,
             language: selectedLanguage,

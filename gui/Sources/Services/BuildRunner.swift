@@ -4,7 +4,7 @@ public protocol BuildRunnerDelegate: AnyObject {
     func buildRunner(_ runner: BuildRunner, didProduceLog entry: LogEntry)
     func buildRunner(_ runner: BuildRunner, didUpdateStage stage: String, index: Int, total: Int)
     func buildRunner(_ runner: BuildRunner, didUpdateStep step: String)
-    func buildRunner(_ runner: BuildRunner, didUpdateProgress fraction: Double, doneBytes: Double?, totalBytes: Double?, etaSeconds: Double?)
+    func buildRunner(_ runner: BuildRunner, didUpdateProgress fraction: Double?, doneBytes: Double?, totalBytes: Double?, etaSeconds: Double?)
     func buildRunner(_ runner: BuildRunner, didEndStage stage: String, index: Int, ok: Bool, elapsed: Double?, summary: String?)
     func buildRunner(_ runner: BuildRunner, didFinishSuccess outputPath: String?)
     func buildRunner(_ runner: BuildRunner, didFinishWithError error: String)
@@ -175,6 +175,7 @@ public final class BuildRunner {
         platform: TargetPlatform,
         customOutputFolder: URL?,
         stagingWorkDirectory: URL? = nil,
+        temporaryInputRoot: URL? = nil,
         appName: String?,
         bundleId: String?,
         language: String?,
@@ -185,6 +186,12 @@ public final class BuildRunner {
         allowOtherMetal: Bool = true,
         isOcarinaOfTime: Bool = false
     ) {
+        var launched = false
+        defer {
+            if !launched, let temporaryInputRoot {
+                try? FileManager.default.removeItem(at: temporaryInputRoot)
+            }
+        }
         guard !isRunning else { return }
         isCancelled = false
         lastReportedError = nil
@@ -199,6 +206,18 @@ public final class BuildRunner {
             return
         }
         
+        let tempDirectory = SystemDetector.shared.stagingDirectory.appendingPathComponent(".tmp", isDirectory: true)
+        guard BuildStorage(tempDirectory, role: "Staging").problem == nil else {
+            delegate?.buildRunner(self, didFinishWithError: L10n.t("build.storage_staging_unavailable"))
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        } catch {
+            delegate?.buildRunner(self, didFinishWithError: error.localizedDescription)
+            return
+        }
+
         // Ensure engine patches (60 FPS, allocators, shader fallback; OoT hooks isolated to 0400486024DEC000) are applied
         if platform != .android {
             PatchService.shared.applyPatchesIfNeeded(nxnativePath: nxnativePath, includeOotPatches: isOcarinaOfTime) { [weak self] message, isSuccess in
@@ -246,7 +265,7 @@ public final class BuildRunner {
         env["PATH"] = BundledTools.augmentedPath(base: basePaths, python: pythonPath)
         env["PYTHONUNBUFFERED"] = "1"
         env["DM_UPDATE_PROFILE_TABLES"] = "1"
-        let tempDirPath = SystemDetector.shared.tempDirectory.path
+        let tempDirPath = tempDirectory.path
         env["TMPDIR"] = tempDirPath
         env["TEMP"] = tempDirPath
         env["TMP"] = tempDirPath
@@ -284,12 +303,18 @@ public final class BuildRunner {
         }
         
         proc.terminationHandler = { [weak self] p in
+            let inputCleanupWarning = temporaryInputRoot.flatMap {
+                Self.finishTemporaryInputs($0, gameDirectory: gameDirectory, workDirectory: stagingWorkDirectory)
+            }
             guard let self = self else { return }
             stdoutHandle.readabilityHandler = nil
             stderrHandle.readabilityHandler = nil
             UpdateCheckerService.shared.isBuildActive = false
             
             DispatchQueue.main.async {
+                if let inputCleanupWarning {
+                    self.delegate?.buildRunner(self, didProduceLog: LogEntry(level: .warning, message: inputCleanupWarning))
+                }
                 if self.isCancelled {
                     self.delegate?.buildRunner(self, didFinishWithError: "Build cancelled by user.")
                 } else if p.terminationStatus == 0 {
@@ -308,12 +333,35 @@ public final class BuildRunner {
         do {
             UpdateCheckerService.shared.isBuildActive = true
             try proc.run()
+            launched = true
         } catch {
             UpdateCheckerService.shared.isBuildActive = false
             delegate?.buildRunner(self, didFinishWithError: "Failed to start build process: \(error.localizedDescription)")
         }
     }
     
+    static func finishTemporaryInputs(_ root: URL, gameDirectory: URL, workDirectory: URL?) -> String? {
+        let fm = FileManager.default
+        do {
+            // Older engines leave diagnostic surveys beside the input files.
+            if let staging = workDirectory?.deletingLastPathComponent() {
+                let entries = try fm.contentsOfDirectory(at: gameDirectory, includingPropertiesForKeys: [.isDirectoryKey])
+                for survey in entries where survey.lastPathComponent.hasSuffix("_survey") {
+                    guard try survey.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
+                    var target = staging.appendingPathComponent(survey.lastPathComponent, isDirectory: true)
+                    if fm.fileExists(atPath: target.path) {
+                        target = staging.appendingPathComponent("\(root.lastPathComponent)-\(survey.lastPathComponent)", isDirectory: true)
+                    }
+                    try fm.moveItem(at: survey, to: target)
+                }
+            }
+            try fm.removeItem(at: root)
+            return nil
+        } catch {
+            return "Could not finish temporary input cleanup at \(root.path): \(error.localizedDescription)"
+        }
+    }
+
     public func cancel() {
         guard isRunning else { return }
         isCancelled = true
@@ -364,6 +412,9 @@ public final class BuildRunner {
                 let k = event.k ?? 1
                 let n = event.n ?? 1
                 delegate?.buildRunner(self, didUpdateStage: stageName, index: k, total: n)
+                if let step = event.step, !step.isEmpty {
+                    delegate?.buildRunner(self, didUpdateStep: step)
+                }
                 delegate?.buildRunner(self, didProduceLog: LogEntry(level: .step, message: "[\(k)/\(n)] \(stageName)"))
                 
             case "step":
@@ -373,8 +424,7 @@ public final class BuildRunner {
                 }
                 
             case "progress":
-                let frac = event.frac ?? 0.0
-                delegate?.buildRunner(self, didUpdateProgress: frac, doneBytes: event.done, totalBytes: event.total, etaSeconds: event.eta)
+                delegate?.buildRunner(self, didUpdateProgress: event.frac, doneBytes: event.done, totalBytes: event.total, etaSeconds: event.eta)
                 
             case "stage_end":
                 let ok = event.ok ?? true

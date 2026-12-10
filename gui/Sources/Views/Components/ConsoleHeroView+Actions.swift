@@ -123,7 +123,8 @@ internal struct HeroIosDeviceButton: View {
 
 internal struct HeroPortNowButton: View {
     let isBuilding: Bool
-    let progressFraction: Double
+    let progressFraction: Double?
+    let buildStep: String
     let isFocused: Bool
     let action: () -> Void
     @ObservedObject private var i18n = LocalizationService.shared
@@ -138,8 +139,9 @@ internal struct HeroPortNowButton: View {
                 if isBuilding {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Building (\(Int(progressFraction * 100))%)")
+                    Text(progressFraction.map { "Building (\(Int($0 * 100))%)" } ?? buildStep)
                         .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .lineLimit(1)
                 } else {
                     Image(systemName: "play.circle.fill")
                         .font(.system(size: 13))

@@ -360,16 +360,16 @@ public struct PortGameModalView: View {
                     .cornerRadius(8)
                 }
                 
-                if viewModel.isDiskSpaceLow {
+                if let storage = viewModel.buildStorageProblem {
                     HStack(spacing: 8) {
                         Image(systemName: "internaldrive.fill")
                             .foregroundColor(.red)
                             .font(.system(size: 12))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(viewModel.tr("build.disk_space_low"))
+                            Text(storage.title)
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(NXTheme.textPrimary)
-                            Text(viewModel.diskSpaceWarningShortDesc)
+                            Text(storage.description)
                                 .font(.system(size: 10))
                                 .foregroundColor(NXTheme.modalDescription)
                                 .lineLimit(2)
@@ -377,7 +377,11 @@ public struct PortGameModalView: View {
                         Spacer()
                         Button(action: {
                             SoundEffectService.shared.play(.click)
-                            viewModel.selectOutputFolder()
+                            if storage.isOutput {
+                                viewModel.selectOutputFolder()
+                            } else {
+                                viewModel.selectStagingFolder()
+                            }
                         }) {
                             Text(viewModel.tr("common.choose_folder"))
                                 .font(.system(size: 11, weight: .bold))

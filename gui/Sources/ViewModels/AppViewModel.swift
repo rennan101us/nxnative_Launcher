@@ -557,7 +557,7 @@ public final class AppViewModel: ObservableObject, BuildRunnerDelegate, Installe
     @Published public var currentStepName: String = ""
     @Published public var stageIndex: Int = 0
     @Published public var totalStages: Int = 0
-    @Published public var progressFraction: Double = 0.0
+    @Published public var progressFraction: Double?
     @Published public var etaSeconds: Double? = nil
     @Published public var buildStages: [BuildStageItem] = []
     @Published public var showLiveLogsInBuild: Bool = true
@@ -736,18 +736,14 @@ public final class AppViewModel: ObservableObject, BuildRunnerDelegate, Installe
         let root = SystemDetector.shared.resolveRootDirectory()
         self.defaultInstallPath = root.path
         
-        if let savedLib = SystemDetector.shared.resolveDirectoryIfAvailable(atPath: UserDefaults.standard.string(forKey: StorageKeys.savedLibraryFolder)) {
-            self.libraryFolder = savedLib
-        } else {
-            self.libraryFolder = root.appendingPathComponent("Games")
-        }
+        let storage = SystemDetector.shared
+        self.libraryFolder = storage.configuredDirectory(atPath: UserDefaults.standard.string(forKey: StorageKeys.savedLibraryFolder))
+            ?? (storage.configuredWorkspaceDirectory ?? root).appendingPathComponent("Games")
         
         if UserDefaults.standard.object(forKey: StorageKeys.savedUseCustomOutput) != nil {
             self.useCustomOutputFolder = UserDefaults.standard.bool(forKey: StorageKeys.savedUseCustomOutput)
         }
-        if let savedOut = SystemDetector.shared.resolveDirectoryIfAvailable(atPath: UserDefaults.standard.string(forKey: StorageKeys.savedCustomOutputFolder)) {
-            self.customOutputFolder = savedOut
-        }
+        self.customOutputFolder = storage.configuredDirectory(atPath: UserDefaults.standard.string(forKey: StorageKeys.savedCustomOutputFolder))
         if self.useCustomOutputFolder && self.customOutputFolder == nil {
             self.useCustomOutputFolder = false
         }

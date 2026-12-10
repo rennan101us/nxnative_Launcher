@@ -29,44 +29,35 @@ extension AppViewModel {
         return SystemDetector.shared.resolveRootDirectory().appendingPathComponent("Games")
     }
 
-    public var availableDiskBytes: Int64? {
-        var current = appOutputDirectory
-        while !FileManager.default.fileExists(atPath: current.path) && current.pathComponents.count > 1 {
-            current = current.deletingLastPathComponent()
-        }
-        let checkPath = current.path
-        var stat = statvfs()
-        if statvfs(checkPath, &stat) == 0 {
-            return Int64(stat.f_bavail) * Int64(stat.f_frsize)
-        }
-        let values = try? current.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
-        if let cap = values?.volumeAvailableCapacityForImportantUsage {
-            return cap
-        }
-        return values?.volumeAvailableCapacity.map { Int64($0) }
-    }
-    
-    public var isDiskSpaceLow: Bool {
-        guard let avail = availableDiskBytes else { return false }
-        let targetBytes: Int64
-        if let sel = gameForPortModal ?? selectedGame {
-            targetBytes = sel.totalSizeBytes
-        } else if !detectedFiles.isEmpty {
-            targetBytes = detectedFiles.reduce(0) { $0 + $1.sizeBytes }
-        } else {
-            return false
-        }
-        return avail < (targetBytes + 300_000_000)
+    var buildOutputDirectory: URL {
+        repairOverrideOutputFolder ?? appOutputDirectory
     }
 
-    public var diskSpaceWarningShortDesc: String {
-        guard let avail = availableDiskBytes else {
-            return tr("build.disk_space_low_desc")
+    public var availableDiskBytes: Int64? {
+        BuildStorage(buildOutputDirectory, role: "Output").availableBytes
+    }
+
+    var buildStorageProblem: (title: String, description: String, isOutput: Bool)? {
+        let targetBytes = (gameForPortModal ?? selectedGame)?.totalSizeBytes
+        let requiredBytes = targetBytes.map { min($0, Int64.max - 300_000_000) + 300_000_000 }
+        let output = BuildStorage(buildOutputDirectory, role: "Output", requiredBytes: requiredBytes)
+        if output.problem == .insufficient, let targetBytes, let available = output.availableBytes {
+            return (tr("build.disk_space_low"), tr("build.disk_space_short_desc",
+                ByteCountFormatter.string(fromByteCount: targetBytes, countStyle: .file),
+                ByteCountFormatter.string(fromByteCount: available, countStyle: .file)), true)
         }
-        let targetBytes: Int64 = (gameForPortModal ?? selectedGame)?.totalSizeBytes ?? detectedFiles.reduce(0) { $0 + $1.sizeBytes }
-        let availStr = ByteCountFormatter.string(fromByteCount: avail, countStyle: .file)
-        let totalStr = ByteCountFormatter.string(fromByteCount: targetBytes, countStyle: .file)
-        return tr("build.disk_space_short_desc", totalStr, availStr)
+        if let problem = output.problem {
+            return (tr("build.storage_output_unavailable"),
+                    tr(problem == .readOnly ? "build.storage_read_only" : "build.storage_unavailable_desc"), true)
+        }
+
+        // The engine sizes extraction on the staging volume using the actual files and reusable cache.
+        let staging = BuildStorage(SystemDetector.shared.stagingDirectory, role: "Staging")
+        if let problem = staging.problem {
+            return (tr("build.storage_staging_unavailable"),
+                    tr(problem == .readOnly ? "build.storage_read_only" : "build.storage_unavailable_desc"), false)
+        }
+        return nil
     }
 
     // MARK: - Modal Presentation & Navigation Guard
@@ -154,14 +145,4 @@ extension AppViewModel {
         libraryGames.filter { $0.platform == .nonSwitch }
     }
 
-    public var diskSpaceWarningMessage: String? {
-        guard isDiskSpaceLow, let avail = availableDiskBytes else { return nil }
-        let targetBytes: Int64 = selectedGame?.totalSizeBytes ?? detectedFiles.reduce(0) { $0 + $1.sizeBytes }
-        let needed = (targetBytes + 300_000_000) - avail
-        let availStr = ByteCountFormatter.string(fromByteCount: avail, countStyle: .file)
-        let totalStr = ByteCountFormatter.string(fromByteCount: targetBytes, countStyle: .file)
-        let neededStr = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
-        let gameName = selectedGame?.name ?? "Game"
-        return "Storage warning: \(gameName) extraction requires ~\(totalStr), but only \(availStr) is free on output destination. Please free up at least \(neededStr) on that volume to ensure the .app can be built."
-    }
 }

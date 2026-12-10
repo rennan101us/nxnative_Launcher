@@ -70,20 +70,18 @@ public struct SquareGameCardView: View {
         isBeingPorted || isBeingDeployed
     }
 
-    private var progress: Double {
+    private var progress: Double? {
         if isBeingDeployed {
             return max(0.0, min(1.0, deviceService.activeDeployment.progressFraction))
         }
-        return max(0.0, min(1.0, viewModel.progressFraction))
+        return viewModel.progressFraction
     }
 
     private var stageText: String {
         if isBeingDeployed {
             return deviceService.activeDeployment.phase.rawValue
         }
-        let current = max(1, viewModel.stageIndex + 1)
-        let total = viewModel.totalStages > 0 ? viewModel.totalStages : 10
-        return String(format: "Stage %02d/%02d", current, total)
+        return viewModel.buildStageLabel
     }
 
     private var singleTileArt: some View {
@@ -113,7 +111,7 @@ public struct SquareGameCardView: View {
                         .mask(
                             VStack(spacing: 0) {
                                 Spacer(minLength: 0)
-                                Rectangle().frame(height: baseSize * CGFloat(progress))
+                                Rectangle().frame(height: baseSize * CGFloat(progress ?? 0))
                             }
                         )
                 }
@@ -337,10 +335,14 @@ public struct SquareGameCardView: View {
         ZStack {
             // Centered Bold Percentage
             VStack(spacing: max(2.0, 4.0 * cardScale)) {
-                Text("\(Int(progress * 100))%")
-                    .font(.system(size: max(15.0, 26.0 * cardScale), weight: .black, design: .rounded))
-                    .foregroundColor(.white)
-                    .shadow(color: Color.black.opacity(0.85), radius: 6, x: 0, y: 2)
+                if let progress {
+                    Text("\(Int(progress * 100))%")
+                        .font(.system(size: max(15.0, 26.0 * cardScale), weight: .black, design: .rounded))
+                        .foregroundColor(.white)
+                        .shadow(color: Color.black.opacity(0.85), radius: 6, x: 0, y: 2)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
             }
             .padding(.horizontal, max(8.0, 14.0 * cardScale))
             .padding(.vertical, max(3.5, 6.0 * cardScale))

@@ -278,9 +278,10 @@ public final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
 
         let (statusTitle, statusImageName): (String, String) = {
             if let vm = viewModel, vm.isBuilding {
-                let pct = Int(vm.progressFraction * 100)
                 let gameTitle = vm.appName.isEmpty ? (vm.selectedGame?.name ?? "Game") : vm.appName
-                return (L10n.t("menubar.status_building", gameTitle, pct), "gearshape.arrow.triangle.2.circlepath")
+                let status = vm.progressFraction.map { L10n.t("menubar.status_building", gameTitle, Int($0 * 100)) }
+                    ?? "\(gameTitle) · \(vm.buildStepLabel)"
+                return (status, "gearshape.arrow.triangle.2.circlepath")
             } else if let vm = viewModel, let activeGame = vm.runningGameTitle {
                 return (L10n.t("menubar.status_playing", activeGame), "play.circle.fill")
             }

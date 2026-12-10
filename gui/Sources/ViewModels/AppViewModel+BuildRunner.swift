@@ -12,8 +12,11 @@ extension AppViewModel {
     
     public func buildRunner(_ runner: BuildRunner, didUpdateStage stage: String, index: Int, total: Int) {
         self.currentStageName = stage
+        self.currentStepName = ""
         self.stageIndex = index
         self.totalStages = total
+        self.progressFraction = nil
+        self.etaSeconds = nil
         
         for i in 0..<buildStages.count {
             if buildStages[i].id < index && buildStages[i].isRunning {
@@ -39,10 +42,12 @@ extension AppViewModel {
         IpaRepairDeployCoordinator.shared.handleBuildStep(step)
     }
     
-    public func buildRunner(_ runner: BuildRunner, didUpdateProgress fraction: Double, doneBytes: Double?, totalBytes: Double?, etaSeconds: Double?) {
-        self.progressFraction = fraction
+    public func buildRunner(_ runner: BuildRunner, didUpdateProgress fraction: Double?, doneBytes: Double?, totalBytes: Double?, etaSeconds: Double?) {
+        self.progressFraction = fraction.map { min(1, max(0, $0)) }
         self.etaSeconds = etaSeconds
-        IpaRepairDeployCoordinator.shared.handleBuildProgress(fraction, totalStages: totalStages, stageIndex: stageIndex)
+        if let fraction = progressFraction {
+            IpaRepairDeployCoordinator.shared.handleBuildProgress(fraction, totalStages: totalStages, stageIndex: stageIndex)
+        }
     }
     
     public func buildRunner(_ runner: BuildRunner, didEndStage stage: String, index: Int, ok: Bool, elapsed: Double?, summary: String?) {

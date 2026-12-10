@@ -8545,6 +8545,50 @@
         }
       }
     },
+    "build.storage_output_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output Folder Unavailable"
+          }
+        }
+      }
+    },
+    "build.storage_staging_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staging Folder Unavailable"
+          }
+        }
+      }
+    },
+    "build.storage_read_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The volume is mounted read-only."
+          }
+        }
+      }
+    },
+    "build.storage_unavailable_desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect the volume or choose a writable folder."
+          }
+        }
+      }
+    },
     "build.disk_space_low": {
       "extractionState": "manual",
       "localizations": {
