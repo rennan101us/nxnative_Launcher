@@ -49,3 +49,6 @@ Staging/
 
 
 !docs/images/logo.png
+
+# SwiftPM build output of the launcher (swift build / swift test in gui/; build_gui.sh removes it after a release build)
+gui/.build/
