@@ -17,6 +17,7 @@ let package = Package(
             resources: [
                 .process("Resources/Localizable.xcstrings")
             ]
-        )
+        ),
+        .testTarget(name: "BuildStorageTests", dependencies: ["NXNativeGUI"])
     ]
 )

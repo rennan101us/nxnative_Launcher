@@ -442,15 +442,21 @@ public final class GameCoverService: ObservableObject {
     }
 
     public func injectCoverIntoBundle(at appURL: URL, gameName: String, titleId: String?) {
+        if let cover = coverFile(gameName: gameName, titleId: titleId) {
+            injectCoverIfPossible(sourceImageURL: cover, targetAppURL: appURL)
+        }
+    }
+
+    /// The game's cover on disk: the repository's clean cover, else the downloaded one. A build passes it as
+    /// --fallback-icon, which the build only uses when the game files carry no icon (a dump, a NUP without one).
+    public func coverFile(gameName: String, titleId: String?) -> URL? {
         let resolvedId = (titleId ?? CompatibilityService.shared.findTitleId(forGameTitle: gameName))?.uppercased()
         if let localCover = findLocalRepoCover(forGameName: gameName, titleId: resolvedId) {
-            injectCoverIfPossible(sourceImageURL: localCover, targetAppURL: appURL)
-        } else if let tid = resolvedId, !tid.isEmpty {
-            let cached = cacheDirectory.appendingPathComponent("\(tid).jpg")
-            if fileManager.fileExists(atPath: cached.path) {
-                injectCoverIfPossible(sourceImageURL: cached, targetAppURL: appURL)
-            }
+            return localCover
         }
+        guard let tid = resolvedId, !tid.isEmpty else { return nil }
+        let cached = cacheDirectory.appendingPathComponent("\(tid).jpg")
+        return fileManager.fileExists(atPath: cached.path) ? cached : nil
     }
 
     private func injectCoverIfPossible(sourceImageURL: URL, targetAppURL: URL) {

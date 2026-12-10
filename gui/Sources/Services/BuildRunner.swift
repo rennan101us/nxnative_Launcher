@@ -47,7 +47,8 @@ public final class BuildRunner {
         keepExtracted: Bool,
         surveyOnly: Bool,
         romfsSeparate: Bool = false,
-        allowOtherMetal: Bool = true
+        allowOtherMetal: Bool = true,
+        fallbackIcon: URL? = nil
     ) -> CommandConfiguration {
         let fm = FileManager.default
         var isGameDirDirectory: ObjCBool = false
@@ -154,6 +155,13 @@ public final class BuildRunner {
                 arguments.append("--survey-only")
             }
 
+            // The app icon when the game files carry none (a dump has no control data); a game's own icon wins.
+            // An engine from before --fallback-icon (2026-11) would refuse the option and stop the build.
+            if let icon = fallbackIcon,
+               (try? String(contentsOfFile: scriptPath, encoding: .utf8))?.contains("--fallback-icon") == true {
+                arguments.append(contentsOf: ["--fallback-icon", icon.path])
+            }
+
             if allowOtherMetal {
                 arguments.append("--allow-other-metal")
                 notices.append("[Config] Allowing current Xcode Metal compiler version (--allow-other-metal).")
@@ -183,7 +191,8 @@ public final class BuildRunner {
         surveyOnly: Bool,
         romfsSeparate: Bool = false,
         allowOtherMetal: Bool = true,
-        isOcarinaOfTime: Bool = false
+        isOcarinaOfTime: Bool = false,
+        fallbackIcon: URL? = nil
     ) {
         guard !isRunning else { return }
         isCancelled = false
@@ -225,7 +234,8 @@ public final class BuildRunner {
             keepExtracted: keepExtracted,
             surveyOnly: surveyOnly,
             romfsSeparate: romfsSeparate,
-            allowOtherMetal: allowOtherMetal
+            allowOtherMetal: allowOtherMetal,
+            fallbackIcon: fallbackIcon
         )
         let arguments = cmdConfig.arguments
         let defaultOutDir = cmdConfig.defaultOutDir
